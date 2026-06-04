@@ -1,84 +1,117 @@
 # SRE Telemetry & Monitoring Observability Stack
 
-An operational SRE monitoring setup utilizing Prometheus scraper instances, Alertmanager routing targets, and customized metric collectors designed to guarantee cloud environment reliability.
+An operational SRE monitoring setup utilizing Prometheus scraper instances, Alertmanager routing targets, and customized metric collectors designed to guarantee cloud environment reliability, service level agreement (SLA) status, and incident transparency.
 
-## 🔭 Architecture Design
+---
 
-- **Prometheus Scraper**: Queries physical node endpoints (`node-exporter`) and active Kubernetes namespaces on EKS dynamically using service discovery annotations.
-- **Alertmanager Routing**: Evaluates system health metrics against alert thresholds. Alerts with `critical` severity route instantly to Email/SMS pagers, while `warning` alerts stream to the Slack channel `#sre-alerts`.
-- **Collector Exporters**: Scripts in `scripts/` configure node-exporters to track local CPU usage, partition storage health, and systemd service availability status.
+## 📊 Architecture & Workflows
 
-## 📦 Directory Structure
+Below is the telemetry data-flow diagram showing how metrics are gathered, evaluated against rules, and routed as alerts to operation teams:
 
-```
-.
-├── config/
-│   ├── prometheus.yml   # Prometheus scraper and target mapping rules
-│   ├── alerts.yml       # Prometheus alert thresholds definition
-│   ├── alertmanager.yml # Routing rules and notification receivers
-│   ├── services.conf    # Targets for service monitor script
-│   ├── thresholds.conf  # Disk/CPU metric warn thresholds
-│   └── websites.conf    # Target websites list for HTTP probe
-├── scripts/
-│   ├── main-monitor.sh     # Orchestrates monitor shell execution
-│   ├── monitor-cpu.sh      # Tracks CPU load logs
-│   ├── monitor-disk.sh     # Tracks disk mount status
-│   └── monitor-services.sh # Checks active systemd service states
-├── .gitignore           # File exclusion mappings
-└── README.md            # SRE stack documentation
-```
-
-## ⚙️ Local Launch & Deployment
-
-### Prerequisites
-
-- [Docker & Docker Compose](https://www.docker.com/) installed.
-
-### Run with Docker Compose
-
-Create a `docker-compose.yml` file in the root directory:
-
-```yaml
-version: '3.8'
-
-services:
-  prometheus:
-    image: prom/prometheus:v2.45.0
-    container_name: prometheus
-    volumes:
-      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml
-      - ./config/alerts.yml:/etc/prometheus/alerts.yml
-    ports:
-      - "9090:9090"
-    command:
-      - '--config.file=/etc/prometheus/prometheus.yml'
-
-  alertmanager:
-    image: prom/alertmanager:v0.25.0
-    container_name: alertmanager
-    volumes:
-      - ./config/alertmanager.yml:/etc/alertmanager/alertmanager.yml
-    ports:
-      - "9093:9093"
-    command:
-      - '--config.file=/etc/alertmanager/alertmanager.yml'
-
-  node-exporter:
-    image: prom/node-exporter:v1.6.0
-    container_name: node-exporter
-    ports:
-      - "9100:9100"
+```mermaid
+graph TD
+    subgraph Compute Resources
+        Host[EKS Worker Nodes] -->|Exposes:9100| Exporter[Node Exporter]
+        K8s[Kubernetes Pods] -->|Exposes:metrics| KubeState[Kube-State-Metrics]
+    end
+    
+    subgraph Prometheus Observability
+        Prom[Prometheus Server] -->|Scrapes Metrics| Exporter
+        Prom -->|Scrapes Metrics| KubeState
+        Prom -.->|Reads Rules| Rules[alerts.yml Thresholds]
+    end
+    
+    Prom -->|Dispatches Alarms| AM[Alertmanager Routing Engine]
+    
+    subgraph Alert Receivers
+        AM -->|Critical Alerts| SMTP[SMTP Gateway]
+        AM -->|Warning Alerts| Slack[Slack Webhook]
+    end
+    
+    SMTP -->|Paging Email| Ops[Operations On-Call Team]
+    Slack -->|Streams Alert| Channel[#sre-alerts Channel]
 ```
 
-Start the containers:
+---
+
+## 💡 What We Will Learn in This Repo
+
+By studying and configuring this codebase, you will learn how to:
+- **Build Scraper Schemes**: Map Prometheus scrape jobs to monitor physical servers and EKS endpoints.
+- **Formulate Alerting Thresholds**: Structure Prometheus Alerting Rules (`alerts.yml`) using Prometheus Query Language (PromQL) to flag resource exhaustion.
+- **Route Alerts dynamically**: Set up Alertmanager routing tables (`alertmanager.yml`) with grouping, resolution timeouts, and multi-channel destinations.
+- **Integrate Slack and SMTP receivers**: Connect webhook APIs and SMTP relays to alert engineers in real-time.
+- **Deploy Containerized Monitoring**: Configure multi-container Docker Compose definitions for Prometheus and Alertmanager setups.
+
+---
+
+## 📖 Step-by-Step Implementation Guide
+
+Follow these steps to deploy and run the monitoring stack:
+
+### 1. Scaffolding Configuration
+Clone the repository and inspect the configurations:
+```bash
+git clone https://github.com/Pradeeptalari14/sre-monitoring-system.git
+cd sre-monitoring-system
+```
+
+### 2. Verify Config Syntax
+Check if the Prometheus yaml files are free of syntax errors:
+```bash
+# Verify prometheus config syntax
+docker run --rm -v "$(pwd)/config:/config" prom/prometheus:v2.45.0 promtool check config /config/prometheus.yml
+
+# Verify alert rules syntax
+docker run --rm -v "$(pwd)/config:/config" prom/prometheus:v2.45.0 promtool check rules /config/alerts.yml
+```
+
+### 3. Start Telemetry Services
+Start the monitoring stack via Docker Compose:
 ```bash
 docker compose up -d
 ```
 
-Access dashboards:
-- **Prometheus console**: `http://localhost:9090`
-- **Alertmanager alerts**: `http://localhost:9093`
+### 4. Inspect Interfaces
+Open the interfaces in your browser:
+- **Prometheus Scraper**: `http://localhost:9090` (Check **Status** → **Targets** to confirm endpoints are active).
+- **Alertmanager Routing**: `http://localhost:9093` (Check active and silenced alert alarms).
 
-## 📜 License
+---
 
-This project is licensed under the MIT License.
+## 🔄 Things You Need to Replace (Customization Checklist)
+
+Before deploying, customize these parameters in `config/alertmanager.yml`:
+- **Slack Webhook URL**: In `config/alertmanager.yml` (line 20), replace the dummy `api_url` hook address with your actual Slack Incoming Webhook URL.
+- **Slack Channel**: In `config/alertmanager.yml` (line 21), update `#sre-alerts` to your team's designated operations channel name.
+- **On-Call Email Address**: In `config/alertmanager.yml` (line 28), replace `talaripradeep45@gmail.com` with your team's on-call email list.
+- **SMTP Smarthost**: In `config/alertmanager.yml` (line 30), update `smtp.sendgrid.net:587` with your SMTP mail server address.
+- **SMTP Credentials**: In `config/alertmanager.yml` (line 32), replace `SMTP_PASSWORD_PLACEHOLDER` with your SMTP account password.
+
+---
+
+## 🛠️ Useful Commands (Project-Specific Reference)
+
+```bash
+# Boot up stack in background
+docker compose up -d
+
+# View real-time container log stdout
+docker compose logs -f
+
+# Check active alert state in Prometheus via curl
+curl -s http://localhost:9090/api/v1/alerts | json_pp
+
+# Restart the Prometheus container to reload configuration
+docker compose restart prometheus
+
+# Terminate stack services and delete network maps
+docker compose down
+```
+
+---
+
+## 🔗 References & Guides
+- **Portfolio Website**: [talaripradeep.info](https://talaripradeep.info/)
+- **DevOps Console Hub**: [talaripradeep.info/tools/](https://talaripradeep.info/tools/)
+- **Live Guide**: [talaripradeep.info/tools/monitoring/index.html](https://talaripradeep.info/tools/monitoring/index.html)
