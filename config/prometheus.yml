@@ -1,0 +1,50 @@
+global:
+  scrape_interval:     15s
+  evaluation_interval: 15s
+
+  # Attach standard external labels to all telemetry
+  external_labels:
+    monitor: 'sutter-health-observability'
+
+# Load alert rules files dynamically
+rule_files:
+  - "alerts.yml"
+
+# Alertmanager routing
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - "alertmanager:9093"
+
+scrape_configs:
+  # Scrape local Prometheus instance
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # Scrape node-exporter targets (physical EC2 compute nodes)
+  - job_name: 'node-exporters'
+    static_configs:
+      - targets:
+          - 'eks-node-1:9100'
+          - 'eks-node-2:9100'
+          - 'jenkins-controller:9100'
+
+  # Scrape Kube-State-Metrics from Kubernetes EKS pods
+  - job_name: 'kubernetes-service-endpoints'
+    kubernetes_sd_configs:
+      - role: endpoints
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_service_annotation_prometheus_io_scrape]
+        action: keep
+        regex: true
+      - source_labels: [__meta_kubernetes_service_annotation_prometheus_io_path]
+        action: replace
+        target_label: __metrics_path__
+        regex: (.+)
+      - source_labels: [__address__, __meta_kubernetes_service_annotation_prometheus_io_port]
+        action: replace
+        target_label: __address__
+        regex: ([^:]+)(?::\d+)?;(\d+)
+        replacement: $1:$2

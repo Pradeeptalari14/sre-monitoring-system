@@ -1,0 +1,32 @@
+groups:
+  - name: sutter-health-infra-alerts
+    rules:
+      # Alert for high compute CPU load
+      - alert: HostHighCpuLoad
+        expr: 100 - (avg by(instance)(rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU utilization detected on {{ $labels.instance }}"
+          description: "Instance CPU utilization is at {{ $value | printf \"%.2f\" }}% for more than 5 minutes."
+
+      # Alert for low disk space
+      - alert: HostOutofDiskSpace
+        expr: (node_filesystem_free_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100 < 10
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Host disk space running low on {{ $labels.instance }}"
+          description: "Free disk space is below 10% (current: {{ $value | printf \"%.2f\" }}% remaining)."
+
+      # Alert for service downtime
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Scraper endpoint down: {{ $labels.job }}"
+          description: "Job {{ $labels.job }} at instance {{ $labels.instance }} has been unreachable for more than 1 minute."
